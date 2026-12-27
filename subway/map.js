@@ -126,7 +126,7 @@ function SubwayMap(cv, D, onTap) {
   }
 
   // ---- drawing ----
-  const V = { x: 100, y: -300, z: .7 }; let w = 1, h = 1, dpr = 1, me = null, trip = null, sel = null, raf = 0;
+  const V = { x: 100, y: -300, z: .7 }; let w = 1, h = 1, dpr = 1, me = null, hq = null, trip = null, sel = null, raf = 0;
   const X = p => [(p[0] - V.x) * V.z + w / 2, (p[1] - V.y) * V.z + h / 2];
   const text = (L, x, y, fs, al, halo) => {
     ctx.textAlign = al; ctx.textBaseline = 'top';
@@ -158,6 +158,7 @@ function SubwayMap(cv, D, onTap) {
       lb.out.forEach(l => { const [x, y] = X([l.x, l.y]); if (x > -140 && y > -40 && x < w + 140 && y < h + 40) text(l.L, x + l.dx, y + l.dy, lb.fs, l.al); });
     } else drawTrip();
     if (sel != null) { const [x, y] = X(S[sel].c); ctx.beginPath(); ctx.arc(x, y, Math.max(11, S[sel].half * z + 5), 0, 7); ctx.strokeStyle = '#111'; ctx.lineWidth = 3; ctx.stroke(); }
+    if (hq && !trip) { const [x, y] = X(hq); ctx.fillStyle = '#111'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.rect(x - 14, y - 11, 28, 22); ctx.stroke(); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = `700 14px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('HQ', x, y + 1); }
     if (me) { const [x, y] = X(me); ctx.beginPath(); ctx.arc(x, y, 18, 0, 7); ctx.fillStyle = '#1a73e833'; ctx.fill(); ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fillStyle = '#1a73e8'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke(); }
   }
   const redraw = () => { if (!raf) raf = requestAnimationFrame(draw); };
@@ -232,5 +233,5 @@ function SubwayMap(cv, D, onTap) {
   cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0016)), ...loc(e)); }, { passive: false });
   cv.addEventListener('keydown', e => { const m = { ArrowLeft: [-60, 0], ArrowRight: [60, 0], ArrowUp: [0, -60], ArrowDown: [0, 60] }[e.key]; if (m) { V.x += m[0] / V.z; V.y += m[1] / V.z; e.preventDefault(); redraw(); } else if (e.key === '+' || e.key === '=') zoom(1.4); else if (e.key === '-') zoom(1 / 1.4); });
   new ResizeObserver(() => { const b = cv.getBoundingClientRect(); w = b.width; h = b.height; dpr = Math.min(3, window.devicePixelRatio || 1); cv.width = w * dpr; cv.height = h * dpr; if (trip) { const t = trip; fit(t.legs.flatMap(l => l.pts).concat(t.A ? [t.A] : [], t.B ? [t.B] : [])); } draw(); }).observe(cv);
-  return { project, zoom, setTrip, fold, setMe: p => { me = p; redraw(); }, select: i => { sel = i; redraw(); }, center: (p, z) => { V.x = p[0]; V.y = p[1]; if (z) V.z = z; redraw(); }, V };
+  return { project, zoom, setTrip, fold, setHQ: p => { hq = p; redraw(); }, setMe: p => { me = p; redraw(); }, select: i => { sel = i; redraw(); }, center: (p, z) => { V.x = p[0]; V.y = p[1]; if (z) V.z = z; redraw(); }, V };
 }

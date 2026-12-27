@@ -12,6 +12,10 @@ No build step, no accounts, no API keys. Open it from any static web host over *
 
 To try it on a computer: `python3 -m http.server` in this folder, then open `http://localhost:8000`.
 
+## HQ
+
+HQ is the hotel or home you keep returning to. Tap **Set my HQ** in the app. It is saved on that device only. Without GPS, trips start from HQ.
+
 ## Files
 
 | File | What it does |

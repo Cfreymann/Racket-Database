@@ -18,7 +18,7 @@ const PLACES = [
   ['The High Line (14 St)', 40.7421, -74.0061], ['Chinatown', 40.7158, -73.9970], ['Wall Street / NY Stock Exchange', 40.7069, -74.0113], ['DUMBO', 40.7033, -73.9881],
   ['Coney Island', 40.5749, -73.9786], ['Yankee Stadium', 40.8296, -73.9262], ['Citi Field', 40.7571, -73.8458], ['Barclays Center', 40.6826, -73.9754],
   ['Bronx Zoo', 40.8536, -73.8740], ['Brooklyn Museum', 40.6712, -73.9636], ['Port Authority Bus Terminal', 40.7569, -73.9903], ['Hudson Yards / The Edge', 40.7538, -74.0010],
-  ['Apollo Theater', 40.8100, -73.9500], ['Washington Square Park', 40.7308, -73.9973], ['Columbia University', 40.8075, -73.9626], ['Staten Island Ferry', 40.7013, -74.0132],
+  ['One Dutch Hotel', 40.7093, -74.0077], ['Apollo Theater', 40.8100, -73.9500], ['Washington Square Park', 40.7308, -73.9973], ['Columbia University', 40.8075, -73.9626], ['Staten Island Ferry', 40.7013, -74.0132],
   ['JFK Airport', 40.6448, -73.7823, [['H03', 18], ['G06', 18]], 'Follow the signs to the AirTrain. It stops at every terminal and costs extra (about $8.50).', 'AirTrain'],
   ['LaGuardia Airport (LGA)', 40.7737, -73.8719, [['710', 20], ['G14', 20]], 'Follow the signs to the Q70 LaGuardia Link bus. It is free and stops at Terminals B and C.', 'Q70 bus'],
 ].map(([name, lat, lon, via, note, ride]) => ({ name, lat, lon, via, note, ride }));
@@ -47,6 +47,12 @@ function dirName(p, i) {
 const headsign = p => S[p.s.at(-1)][1];
 
 // ---------- trip state ----------
+// HQ: the hotel or home you keep going back to. Saved on this device only.
+// A link ending in #hq-one-dutch-hotel sets it from the places list.
+const slug = s => 'hq-' + s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+let hq = store.get('hq'), pickHQ = false;
+const linkHQ = () => { const p = PLACES.find(p => slug(p.name) === location.hash.slice(1)); if (p) saveHQ(p); return p; };
+function saveHQ(p) { hq = { name: p.name, lat: p.lat, lon: p.lon, st: p.st }; store.set('hq', hq); map.setHQ(map.project(hq.lat, hq.lon)); }
 const T = { from: null, to: null }; let gps = null, field = null, results = [], seq = 0, trouble = '';
 const isMe = x => x && x.me;
 const walkLink = (a, b) => `https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${b.join(',')}${a ? '&origin=' + a.join(',') : ''}`;
@@ -54,6 +60,7 @@ function toast(t) { $('toast').textContent = t; $('toast').hidden = !t; clearTim
 function set(k, v) { T[k] = v; $(k).value = v ? v.name : ''; if (k === 'to' && v && !v.me) { store.set('recent', [v, ...(store.get('recent') || []).filter(x => x.name !== v.name)].slice(0, 5)); } }
 
 // ---------- location ----------
+const TO = $('to').placeholder;
 let watching = null, wantCenter = false;
 function locate(center) {
   wantCenter = center;
@@ -67,12 +74,14 @@ function locate(center) {
     map.setMe(far ? null : gps.xy);
     if (isMe(T.from)) { T.from.lat = lat; T.from.lon = lon; }
     if (first && !far) { if (!T.from && field !== 'from') set('from', { name: 'My location', me: true, lat, lon }); if (!$('reset').hidden) return; map.center(gps.xy, 1.1); go(); }
-    else if (first) go();
+    else if (first) { fromHQ(); go(); }
     else if (wantCenter && !far) map.center(gps.xy, Math.max(map.V.z, 1.1));
     wantCenter = false;
   }, e => { if (e.code === 1 || !gps) { navigator.geolocation.clearWatch(watching); watching = null; lost(e); } }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 });
 }
+const fromHQ = () => { if (hq && !T.from && field !== 'from' && !(T.to && T.to.name === hq.name)) set('from', { ...hq }); };
 function lost(e) {
+  fromHQ();
   trouble = e && e.code === 3 ? 'Your phone could not find its location. Type where you are starting from.' : 'This page cannot see your location. Allow it in your browser settings, or type where you are starting from.';
   if (wantCenter) toast(trouble); if (!field && !results.length) go();
 }
@@ -81,8 +90,8 @@ function lost(e) {
 const norm = s => s.toLowerCase().replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'av').replace(/\bave\b/g, 'av').replace(/(\d+)(st|nd|rd|th)\b/g, '$1').replace(/[^a-z0-9]+/g, ' ').trim();
 const stationPt = i => ({ name: /station$/i.test(S[i][1]) ? S[i][1] : S[i][1] + ' station', st: i, lat: S[i][2], lon: S[i][3] });
 function local(q) {
-  const n = norm(q), w = n.split(' '); if (!n) return [];
-  const hit = t => { const k = norm(t); return k.startsWith(n) ? 0 : w.every(x => (' ' + k).includes(' ' + x)) ? 1 : -1; };
+  const n = norm(q).replace(/^1dutch/, '1 dutch'), w = n.split(' '); if (!n) return [];
+  const hit = t => { const k = norm(t).replace(/^one /, n.startsWith('1') ? '1 ' : 'one '); return k.startsWith(n) ? 0 : w.every(x => (' ' + k).includes(' ' + x)) ? 1 : -1; };
   const pl = PLACES.map(p => [hit(p.name), p]).filter(x => x[0] >= 0).sort((a, b) => a[0] - b[0]).slice(0, 4).map(x => ({ pt: x[1], sub: x[1].via ? 'Subway, then ' + x[1].ride : 'Popular place' }));
   const st = S.map((s, i) => [hit(s[1]), i]).filter(x => x[0] >= 0).sort((a, b) => a[0] - b[0] || S[b[1]][7].length - S[a[1]][7].length).slice(0, 5).map(x => ({ pt: stationPt(x[1]), sub: 'Station, ' + boroN[S[x[1]][4]], rs: S[x[1]][7] }));
   return /^\d+ \S+ \S/.test(n) ? [...pl, ...st.slice(0, 2)] : [...pl, ...st];
@@ -109,7 +118,8 @@ function list(items, foot = '') {
 const MORE = '<button id="more" class="back" type="button">Search hotels, shops and other places</button>';
 async function suggest(k) {
   const q = $(k).value.trim(), id = ++seq, me = gps && !gps.far && k === 'from' ? [{ pt: { name: 'My location', me: true, lat: gps.lat, lon: gps.lon }, sub: 'Use where I am now' }] : [];
-  if (q.length < 2) return list([...me, ...(store.get('recent') || []).map(pt => ({ pt, sub: 'Recent' })), ...PLACES.filter(p => QUICK.includes(p.name)).map(pt => ({ pt, sub: 'Popular place' }))].slice(0, 8));
+  if (hq && !pickHQ) me.push({ pt: hq, sub: 'Your HQ' });
+  if (q.length < 2) return list([...me, ...(store.get('recent') || []).filter(x => !hq || x.name !== hq.name).map(pt => ({ pt, sub: 'Recent' })), ...PLACES.filter(p => QUICK.includes(p.name)).map(pt => ({ pt, sub: 'Popular place' }))].slice(0, 8));
   const l = [...me, ...local(q)]; list(l, '<p class="note">Looking up addresses&hellip;</p>' + MORE);
   await new Promise(r => setTimeout(r, 260)); if (id !== seq) return;
   try {
@@ -124,13 +134,14 @@ async function deep(q) {
   list(/^\d/.test(q) ? [...a, ...l] : [...l, ...(got[1].value || []), ...(got[0].value || [])].slice(0, 12), a.length + l.length ? '' : got.every(x => x.status === 'rejected') ? '<p>Address lookup is not reachable. Check your connection, or pick a station name.</p>' : `<p>Nothing in New York City matches &ldquo;${esc(q)}&rdquo;. Check the spelling, or try the street address.</p>`);
 }
 function choose(pt) {
+  if (pickHQ) { pickHQ = false; seq++; field = null; saveHQ(pt); $('to').value = ''; $('to').placeholder = TO; $('to').blur(); map.center(map.project(pt.lat, pt.lon), 1.1); toast(pt.name + ' is now your HQ.'); go(); return; }
   const k = field || 'to'; seq++; set(k, { ...pt }); field = null; $(k).blur();
   if (k === 'to' && !T.from && gps && !gps.far) set('from', { name: 'My location', me: true, lat: gps.lat, lon: gps.lon });
   if (!T[k === 'to' ? 'from' : 'to']) { go(); $(k === 'to' ? 'from' : 'to').focus(); return; }
   go();
 }
 for (const k of ['from', 'to']) {
-  $(k).addEventListener('focus', () => { field = k; if (isMe(T[k])) $(k).value = ''; $(k).select(); suggest(k); });
+  $(k).addEventListener('focus', () => { if (k === 'from') { pickHQ = false; $('to').placeholder = TO; } field = k; if (isMe(T[k])) $(k).value = ''; $(k).select(); suggest(k); });
   $(k).addEventListener('input', () => { field = k; T[k] = null; suggest(k); });
   $(k).addEventListener('blur', () => setTimeout(() => { if (T[k] && field !== k) $(k).value = T[k].name; else if (T[k] && document.activeElement !== $(k)) $(k).value = T[k].name; }, 200));
 }
@@ -178,9 +189,12 @@ function when() {
   return m === 'now' || !v ? nyNow() : { y: +v[1], m: +v[2], d: +v[3], t: v[4] * 120 + v[5] * 2 };
 }
 const pos = p => p.via || p.st != null ? null : map.project(p.lat, p.lon);
+const HELP = `<details><summary>How to allow location for this site only</summary><p><b>iPhone, Safari:</b> tap the button at the left of the address bar, then Website Settings (it may be under the three dots), then Location, then Allow. Reload the page.</p><p><b>Chrome:</b> tap the icon at the left of the address bar, then Permissions, then Location, then Allow.</p><p>If it still fails on an iPhone, open Settings, Privacy &amp; Security, Location Services. Turn it on, and set your browser (Safari Websites or Chrome) to While Using the App.</p></details>`;
 function home() {
-  out.innerHTML = `${gps || watching != null ? '' : '<button class="big" id="useme">Use my location</button>'}${trouble ? `<p class="note">${esc(trouble)}</p>` : ''}<h2>Popular places</h2><div class="chips">${QUICK.map((q, i) => `<button data-q="${i}">${esc(q.replace(/ \(.*/, ''))}</button>`).join('')}</div>
+  out.innerHTML = `${hq ? `<button class="big" id="gohq">Back to HQ: ${esc(hq.name)}</button>` : ''}<button class="back" id="sethq">${hq ? 'Change HQ' : 'Set my HQ (hotel or home)'}</button>${gps || watching != null ? '' : '<button class="big alt" id="useme">Use my location</button>'}${trouble ? `<p class="note">${esc(trouble)}</p>${/cannot see/.test(trouble) ? HELP : ''}` : ''}<h2>Popular places</h2><div class="chips">${QUICK.map((q, i) => `<button data-q="${i}">${esc(q.replace(/ \(.*/, ''))}</button>`).join('')}</div>
   <p class="note">To ride, tap a contactless card or phone at the turnstile. One tap covers the whole trip, transfers included.</p>`;
+  if ($('gohq')) $('gohq').onclick = () => { if (T.from && T.from.name === hq.name) set('from', gps && !gps.far ? { name: 'My location', me: true, lat: gps.lat, lon: gps.lon } : null); field = 'to'; choose({ ...hq }); };
+  $('sethq').onclick = () => { pickHQ = true; $('to').placeholder = 'Hotel name or address'; $('to').value = ''; $('to').focus(); };
   if ($('useme')) $('useme').onclick = () => { locate(true); go(); };
   out.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { field = 'to'; choose(PLACES.find(p => p.name === QUICK[b.dataset.q])); });
 }
@@ -271,6 +285,9 @@ function showStation(i) {
 }
 
 map.center(map.project(40.7527, -73.9790), innerWidth < 820 ? .8 : .75);
+if (hq) map.setHQ(map.project(hq.lat, hq.lon));
+if (linkHQ() || hq) map.center(map.project(hq.lat, hq.lon), 1);
+addEventListener('hashchange', () => { if (linkHQ()) go(); });
 locate(false); home();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 window.__app = { T, map, PL, set, go, show, get results() { return results; }, choose, PLACES };
