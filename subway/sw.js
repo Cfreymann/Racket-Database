@@ -1,5 +1,5 @@
 // Keeps the app working underground: network first, saved copy when there is no signal.
-const C = 'subway-v3', F = ['./', 'index.html', 'app.css', 'planner.js', 'map.js', 'live.js', 'app.js', 'data.json', 'icon.png', 'manifest.webmanifest'];
+const C = 'subway-v4', F = ['./', 'index.html', 'app.css', 'planner.js', 'map.js', 'live.js', 'app.js', 'data.json', 'icon.png', 'manifest.webmanifest'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(F))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

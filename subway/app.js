@@ -46,6 +46,20 @@ function dirName(p, i) {
 }
 const headsign = p => S[p.s.at(-1)][1];
 
+// ---------- pull tab: tap or swipe to drop the bottom part and see the whole map ----------
+let tabInfo = 'Plan a trip';
+function sheet(open) {
+  document.body.classList.toggle('down', !open); $('tab').setAttribute('aria-expanded', open);
+  $('tabtext').textContent = open ? 'Full map' : tabInfo;
+}
+{
+  let y0 = null, swiped = false;
+  $('tab').addEventListener('pointerdown', e => { y0 = e.clientY; swiped = false; $('tab').setPointerCapture(e.pointerId); });
+  $('tab').addEventListener('pointermove', e => { if (y0 != null && Math.abs(e.clientY - y0) > 24) { sheet(e.clientY < y0); y0 = null; swiped = true; } });
+  for (const t of ['pointerup', 'pointercancel']) $('tab').addEventListener(t, () => { y0 = null; });
+  $('tab').onclick = () => { if (swiped) { swiped = false; return; } sheet(document.body.classList.contains('down')); };
+}
+
 // ---------- trip state ----------
 // HQ: the hotel or home you keep going back to. Saved on this device only.
 // A link ending in #hq-one-dutch-hotel sets it from the places list.
@@ -151,7 +165,7 @@ $('swap').onclick = () => { const a = T.from, b = T.to; set('from', b); T.to = a
 $('mode').onchange = () => { const m = $('mode').value, n = nyNow(); $('time').hidden = m === 'now'; if (m !== 'now' && !$('time').value) $('time').value = `${n.y}-${two(n.m)}-${two(n.d)}T${two(Math.floor(n.t / 120))}:${two(Math.floor(n.t % 120 / 2))}`; go(); };
 $('time').onchange = () => go();
 $('zin').onclick = () => map.zoom(1.5); $('zout').onclick = () => map.zoom(1 / 1.5); $('me').onclick = () => locate(true);
-$('reset').onclick = () => { set('to', null); close(); if (gps && !gps.far) map.center(gps.xy, 1.1); go(); };
+$('reset').onclick = () => { sheet(true); set('to', null); close(); if (gps && !gps.far) map.center(gps.xy, 1.1); go(); };
 
 // ---------- live trains ----------
 let timer = 0, run = 0;
@@ -191,6 +205,7 @@ function when() {
 const pos = p => p.via || p.st != null ? null : map.project(p.lat, p.lon);
 const HELP = `<details><summary>How to allow location for this site only</summary><p><b>iPhone, Safari:</b> tap the button at the left of the address bar, then Website Settings (it may be under the three dots), then Location, then Allow. Reload the page.</p><p><b>Chrome:</b> tap the icon at the left of the address bar, then Permissions, then Location, then Allow.</p><p>If it still fails on an iPhone, open Settings, Privacy &amp; Security, Location Services. Turn it on, and set your browser (Safari Websites or Chrome) to While Using the App.</p></details>`;
 function home() {
+  tabInfo = 'Plan a trip';
   out.innerHTML = `${hq ? `<button class="big" id="gohq">Back to HQ: ${esc(hq.name)}</button>` : ''}<button class="back" id="sethq">${hq ? 'Change HQ' : 'Set my HQ (hotel or home)'}</button>${gps || watching != null ? '' : '<button class="big alt" id="useme">Use my location</button>'}${trouble ? `<p class="note">${esc(trouble)}</p>${/cannot see/.test(trouble) ? HELP : ''}` : ''}<h2>Popular places</h2><div class="chips">${QUICK.map((q, i) => `<button data-q="${i}">${esc(q.replace(/ \(.*/, ''))}</button>`).join('')}</div>
   <p class="note">To ride, tap a contactless card or phone at the turnstile. One tap covers the whole trip, transfers included.</p>`;
   if ($('gohq')) $('gohq').onclick = () => { if (T.from && T.from.name === hq.name) set('from', gps && !gps.far ? { name: 'My location', me: true, lat: gps.lat, lon: gps.lon } : null); field = 'to'; choose({ ...hq }); };
@@ -199,7 +214,7 @@ function home() {
   out.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { field = 'to'; choose(PLACES.find(p => p.name === QUICK[b.dataset.q])); });
 }
 function go() {
-  close(); if (!T.from || !T.to) { home(); return; }
+  close(); tabInfo = T.to ? 'Routes to ' + T.to.name : 'Plan a trip'; if (document.body.classList.contains('down')) sheet(false); if (!T.from || !T.to) { home(); return; }
   const w = when(), mode = $('mode').value, A = T.from, B = T.to;
   const far = [A, B].find(p => p.st == null && !p.via && PL.near(p.lat, p.lon)[0][1] > 12000);
   if (far) { out.innerHTML = `<p>${esc(far.name)} is too far from any subway station. Choose a place inside New York City.</p>`; return; }
@@ -252,6 +267,7 @@ function show(j) {
   if (B.via) step('walk', `<h3>Take the ${esc(B.ride)}</h3><p>${esc(B.note)} Allow about ${minT(j.tail)}.</p>`);
   else if (B.st == null) step('walk', `<h3>Walk to ${esc(B.name)}</h3><p>About ${minT(j.tail)}.</p><p><a class="lnk" href="${walkLink([S[s1][2], S[s1][3]], [B.lat, B.lon])}" target="_blank" rel="noopener">Street directions from the station</a></p>`);
   step('end', `<h3>Arrive at ${esc(B.name)}</h3><p><time>${clock(j.arrive)}</time></p>`);
+  tabInfo = `${minT(j.arrive - j.depart)}, arrive ${clock(j.arrive)}`; sheet(true);
   document.body.classList.add('trip'); $('reset').hidden = false;
   out.innerHTML = `<button class="back" id="back">&lsaquo; All routes</button><div class="sum"><strong>${minT(j.arrive - j.depart)}</strong><p>${esc(changes(j))}<br>Arrive ${clock(j.arrive)}</p></div><div id="alerts"></div><ol class="steps">${li.join('')}</ol><p class="note">Times marked Live come from the MTA and refresh every 30 seconds. The rest are from the timetable.</p>`;
   $('back').onclick = () => go(); $('panel').scrollTop = 0;
@@ -262,7 +278,7 @@ function show(j) {
 // ---------- tapping a station ----------
 function showStation(i) {
   if (document.body.classList.contains('trip')) return;
-  const n = nyNow(), pt = stationPt(i); map.select(i); document.body.classList.add('stn'); $('reset').hidden = true; field = null; seq++; clearInterval(timer); const id = ++run;
+  const n = nyNow(), pt = stationPt(i); map.select(i); tabInfo = S[i][1]; sheet(true); document.body.classList.add('stn'); $('reset').hidden = true; field = null; seq++; clearInterval(timer); const id = ++run;
   const dep = PL.departures(i, n), groups = {};
   dep.forEach(x => { const k = x.r + x.p.d, g = groups[k] || (groups[k] = { ...x, t: [], heads: new Set() }); if (g.t.length < 3) { g.t.push(x.dep); g.heads.add(headsign(x.p)); } });
   const g = Object.values(groups).sort((a, b) => a.r < b.r ? -1 : a.r > b.r ? 1 : a.p.d < b.p.d ? -1 : 1);
