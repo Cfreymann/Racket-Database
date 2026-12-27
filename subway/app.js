@@ -73,7 +73,7 @@ function locate(center) {
   }, e => { if (e.code === 1 || !gps) { navigator.geolocation.clearWatch(watching); watching = null; lost(e); } }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 });
 }
 function lost(e) {
-  trouble = e && e.code === 3 ? 'Your phone could not find its location. Type where you are starting from.' : 'Location is off for this page. Allow it in your browser settings, or type where you are starting from.';
+  trouble = e && e.code === 3 ? 'Your phone could not find its location. Type where you are starting from.' : 'This page cannot see your location. Allow it in your browser settings, or type where you are starting from.';
   if (wantCenter) toast(trouble); if (!field && !results.length) go();
 }
 
@@ -195,7 +195,7 @@ function show(j) {
       ${prev && last && !last.ferry ? `<p>About ${minT(last.w)} on foot inside the station. Stay past the turnstiles, no new fare.</p>` : ''}
       <p>${also.length ? 'Any of these trains works. ' : ''}The front of the ${D.routes[l.r][0]} says ${esc(ends.slice(0, 2).join(' or ') || headsign(l.p))}.</p>
       <p><time>${l.next.slice(0, 3).map(x => (also.length ? D.routes[x.r][0] + ' ' : '') + clock(x.dep)).join(', ')}</time></p>
-      <p class="off">Ride ${plural(n, 'stop')} (${minT(l.arr - l.dep)}). Get off at ${esc(st(b))}.</p>
+      <p class="off">Ride ${plural(n, 'stop')}${also.length ? ' on the ' + D.routes[l.r][0] : ''} (${minT(l.arr - l.dep)}). Get off at ${esc(st(b))}.</p>
       ${mid.length ? `<details><summary>${mid.length === 1 ? 'The stop before it' : 'Stops along the way'}</summary><ol>${mid.map((s, i) => `<li>${esc(st(s))}${i === mid.length - 1 && mid.length > 1 ? ' (get ready, yours is next)' : ''}</li>`).join('')}</ol></details>` : ''}`, c);
     last = null;
   });
