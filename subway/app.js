@@ -61,12 +61,9 @@ function sheet(open) {
 }
 
 // ---------- trip state ----------
-// HQ: the hotel or home you keep going back to. Saved on this device only.
-// A link ending in #hq-one-dutch-hotel sets it from the places list.
-const slug = s => 'hq-' + s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-let hq = store.get('hq'), pickHQ = false;
-const linkHQ = () => { const p = PLACES.find(p => slug(p.name) === location.hash.slice(1)); if (p) saveHQ(p); return p; };
-function saveHQ(p) { hq = { name: p.name, lat: p.lat, lon: p.lon, st: p.st }; store.set('hq', hq); map.setHQ(map.project(hq.lat, hq.lon)); }
+// HQ: always the same hotel
+const hq = PLACES.find(p => p.name === 'One Dutch Hotel');
+const here = () => gps && !gps.far ? { name: 'My location', me: true, lat: gps.lat, lon: gps.lon } : null;
 const T = { from: null, to: null }; let gps = null, field = null, results = [], seq = 0, trouble = '';
 const isMe = x => x && x.me;
 const walkLink = (a, b) => `https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${b.join(',')}${a ? '&origin=' + a.join(',') : ''}`;
@@ -74,7 +71,6 @@ function toast(t) { $('toast').textContent = t; $('toast').hidden = !t; clearTim
 function set(k, v) { T[k] = v; $(k).value = v ? v.name : ''; if (k === 'to' && v && !v.me) { store.set('recent', [v, ...(store.get('recent') || []).filter(x => x.name !== v.name)].slice(0, 5)); } }
 
 // ---------- location ----------
-const TO = $('to').placeholder;
 let watching = null, wantCenter = false;
 function locate(center) {
   wantCenter = center;
@@ -88,14 +84,12 @@ function locate(center) {
     map.setMe(far ? null : gps.xy);
     if (isMe(T.from)) { T.from.lat = lat; T.from.lon = lon; }
     if (first && !far) { if (!T.from && field !== 'from') set('from', { name: 'My location', me: true, lat, lon }); if (!$('reset').hidden) return; map.center(gps.xy, 1.1); go(); }
-    else if (first) { fromHQ(); go(); }
+    else if (first) go();
     else if (wantCenter && !far) map.center(gps.xy, Math.max(map.V.z, 1.1));
     wantCenter = false;
   }, e => { if (e.code === 1 || !gps) { navigator.geolocation.clearWatch(watching); watching = null; lost(e); } }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 });
 }
-const fromHQ = () => { if (hq && !T.from && field !== 'from' && !(T.to && T.to.name === hq.name)) set('from', { ...hq }); };
 function lost(e) {
-  fromHQ();
   trouble = e && e.code === 3 ? 'Your phone could not find its location. Type where you are starting from.' : 'This page cannot see your location. Allow it in your browser settings, or type where you are starting from.';
   if (wantCenter) toast(trouble); if (!field && !results.length) go();
 }
@@ -132,8 +126,9 @@ function list(items, foot = '') {
 const MORE = '<button id="more" class="back" type="button">Search hotels, shops and other places</button>';
 async function suggest(k) {
   const q = $(k).value.trim(), id = ++seq, me = gps && !gps.far && k === 'from' ? [{ pt: { name: 'My location', me: true, lat: gps.lat, lon: gps.lon }, sub: 'Use where I am now' }] : [];
-  if (hq && !pickHQ) me.push({ pt: hq, sub: 'Your HQ' });
-  if (q.length < 2) return list([...me, ...(store.get('recent') || []).filter(x => !hq || x.name !== hq.name).map(pt => ({ pt, sub: 'Recent' })), ...PLACES.filter(p => QUICK.includes(p.name)).map(pt => ({ pt, sub: 'Popular place' }))].slice(0, 8));
+  const other = T[k === 'to' ? 'from' : 'to'];
+  if ((q.length < 2 || /^hq$/i.test(q)) && !(other && other.name === hq.name)) me.push({ pt: hq, sub: 'HQ' });
+  if (q.length < 2) return list([...me, ...(store.get('recent') || []).filter(x => x.name !== hq.name).map(pt => ({ pt, sub: 'Recent' })), ...PLACES.filter(p => QUICK.includes(p.name)).map(pt => ({ pt, sub: 'Popular place' }))].slice(0, 8));
   const l = [...me, ...local(q)]; list(l, '<p class="note">Looking up addresses&hellip;</p>' + MORE);
   await new Promise(r => setTimeout(r, 260)); if (id !== seq) return;
   try {
@@ -148,14 +143,13 @@ async function deep(q) {
   list(/^\d/.test(q) ? [...a, ...l] : [...l, ...(got[1].value || []), ...(got[0].value || [])].slice(0, 12), a.length + l.length ? '' : got.every(x => x.status === 'rejected') ? '<p>Address lookup is not reachable. Check your connection, or pick a station name.</p>' : `<p>Nothing in New York City matches &ldquo;${esc(q)}&rdquo;. Check the spelling, or try the street address.</p>`);
 }
 function choose(pt) {
-  if (pickHQ) { pickHQ = false; seq++; field = null; saveHQ(pt); $('to').value = ''; $('to').placeholder = TO; $('to').blur(); map.center(map.project(pt.lat, pt.lon), 1.1); toast(pt.name + ' is now your HQ.'); go(); return; }
   const k = field || 'to'; seq++; set(k, { ...pt }); field = null; $(k).blur();
   if (k === 'to' && !T.from && gps && !gps.far) set('from', { name: 'My location', me: true, lat: gps.lat, lon: gps.lon });
   if (!T[k === 'to' ? 'from' : 'to']) { go(); $(k === 'to' ? 'from' : 'to').focus(); return; }
   go();
 }
 for (const k of ['from', 'to']) {
-  $(k).addEventListener('focus', () => { if (k === 'from') { pickHQ = false; $('to').placeholder = TO; } field = k; if (isMe(T[k])) $(k).value = ''; $(k).select(); suggest(k); });
+  $(k).addEventListener('focus', () => { field = k; if (isMe(T[k])) $(k).value = ''; $(k).select(); suggest(k); });
   $(k).addEventListener('input', () => { field = k; T[k] = null; suggest(k); });
   $(k).addEventListener('blur', () => setTimeout(() => { if (T[k] && field !== k) $(k).value = T[k].name; else if (T[k] && document.activeElement !== $(k)) $(k).value = T[k].name; }, 200));
 }
@@ -165,7 +159,7 @@ $('swap').onclick = () => { const a = T.from, b = T.to; set('from', b); T.to = a
 $('mode').onchange = () => { const m = $('mode').value, n = nyNow(); $('time').hidden = m === 'now'; if (m !== 'now' && !$('time').value) $('time').value = `${n.y}-${two(n.m)}-${two(n.d)}T${two(Math.floor(n.t / 120))}:${two(Math.floor(n.t % 120 / 2))}`; go(); };
 $('time').onchange = () => go();
 $('zin').onclick = () => map.zoom(1.5); $('zout').onclick = () => map.zoom(1 / 1.5); $('me').onclick = () => locate(true);
-$('reset').onclick = () => { sheet(true); set('to', null); close(); if (gps && !gps.far) map.center(gps.xy, 1.1); go(); };
+$('reset').onclick = () => { sheet(true); set('to', null); set('from', here()); close(); if (gps && !gps.far) map.center(gps.xy, 1.1); go(); };
 
 // ---------- live trains ----------
 let timer = 0, run = 0;
@@ -206,10 +200,10 @@ const pos = p => p.via || p.st != null ? null : map.project(p.lat, p.lon);
 const HELP = `<details><summary>How to allow location for this site only</summary><p><b>iPhone, Safari:</b> tap the button at the left of the address bar, then Website Settings (it may be under the three dots), then Location, then Allow. Reload the page.</p><p><b>Chrome:</b> tap the icon at the left of the address bar, then Permissions, then Location, then Allow.</p><p>If it still fails on an iPhone, open Settings, Privacy &amp; Security, Location Services. Turn it on, and set your browser (Safari Websites or Chrome) to While Using the App.</p></details>`;
 function home() {
   tabInfo = 'Plan a trip';
-  out.innerHTML = `${hq ? `<button class="big" id="gohq">Back to HQ: ${esc(hq.name)}</button>` : ''}<button class="back" id="sethq">${hq ? 'Change HQ' : 'Set my HQ (hotel or home)'}</button>${gps || watching != null ? '' : '<button class="big alt" id="useme">Use my location</button>'}${trouble ? `<p class="note">${esc(trouble)}</p>${/cannot see/.test(trouble) ? HELP : ''}` : ''}<h2>Popular places</h2><div class="chips">${QUICK.map((q, i) => `<button data-q="${i}">${esc(q.replace(/ \(.*/, ''))}</button>`).join('')}</div>
+  out.innerHTML = `<div class="two"><button class="big" id="hqfrom">Start from HQ</button><button class="big" id="gohq">Back to HQ</button></div>${gps || watching != null ? '' : '<button class="big alt" id="useme">Use my location</button>'}${trouble ? `<p class="note">${esc(trouble)}</p>${/cannot see/.test(trouble) ? HELP : ''}` : ''}<h2>Popular places</h2><div class="chips">${QUICK.map((q, i) => `<button data-q="${i}">${esc(q.replace(/ \(.*/, ''))}</button>`).join('')}</div>
   <p class="note">To ride, tap a contactless card or phone at the turnstile. One tap covers the whole trip, transfers included.</p>`;
-  if ($('gohq')) $('gohq').onclick = () => { if (T.from && T.from.name === hq.name) set('from', gps && !gps.far ? { name: 'My location', me: true, lat: gps.lat, lon: gps.lon } : null); field = 'to'; choose({ ...hq }); };
-  $('sethq').onclick = () => { pickHQ = true; $('to').placeholder = 'Hotel name or address'; $('to').value = ''; $('to').focus(); };
+  $('hqfrom').onclick = () => { if (T.to && T.to.name === hq.name) set('to', null); field = 'from'; choose(hq); };
+  $('gohq').onclick = () => { if (T.from && T.from.name === hq.name) set('from', here()); field = 'to'; choose(hq); };
   if ($('useme')) $('useme').onclick = () => { locate(true); go(); };
   out.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { field = 'to'; choose(PLACES.find(p => p.name === QUICK[b.dataset.q])); });
 }
@@ -301,9 +295,7 @@ function showStation(i) {
 }
 
 map.center(map.project(40.7527, -73.9790), innerWidth < 820 ? .8 : .75);
-if (hq) map.setHQ(map.project(hq.lat, hq.lon));
-if (linkHQ() || hq) map.center(map.project(hq.lat, hq.lon), 1);
-addEventListener('hashchange', () => { if (linkHQ()) go(); });
+map.setHQ(map.project(hq.lat, hq.lon));
 locate(false); home();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 window.__app = { T, map, PL, set, go, show, get results() { return results; }, choose, PLACES };

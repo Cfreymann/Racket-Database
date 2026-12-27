@@ -14,7 +14,7 @@ To try it on a computer: `python3 -m http.server` in this folder, then open `htt
 
 ## HQ
 
-HQ is the hotel or home you keep returning to. Tap **Set my HQ** in the app. It is saved on that device only. Without GPS, trips start from HQ.
+HQ is One Dutch Hotel. **Start from HQ** and **Back to HQ** are shortcuts; any other start still works. To change it, edit `hq` in `app.js`.
 
 ## Files
 
