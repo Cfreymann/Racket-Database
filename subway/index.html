@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Subway Finder</title>
+<meta name="claude:search" content="A New York City subway trip planner for visitors. Pick a start and a destination and it shows which train to take, which direction, where to change and when you arrive, drawn on a colourful diagram-style subway map with parallel lines and black station dots. Also known as a transit directions app or NYC metro route finder.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Simple New York City subway directions from wherever you are.">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Subway">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header><h1>New York City Subway</h1><button id="reset" hidden>New trip</button></header>
+<main>
+  <section id="mapbox" aria-label="Subway map">
+    <canvas id="map" tabindex="0" role="img" aria-label="Diagram of the New York City subway. Tap a station for its trains."></canvas>
+    <div class="ctl">
+      <button id="zin" aria-label="Zoom in">+</button>
+      <button id="zout" aria-label="Zoom out">&minus;</button>
+      <button id="me" aria-label="Show my location"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M21 3 3 10.5l7.5 3L13.5 21z" fill="currentColor"/></svg></button>
+    </div>
+    <p id="toast" role="status" hidden></p>
+  </section>
+  <section id="panel" aria-label="Directions">
+    <form id="form" autocomplete="off">
+      <div class="row"><label for="from">From</label><input id="from" type="text" placeholder="Address, place or station" enterkeyhint="search" autocorrect="off" spellcheck="false"></div>
+      <div class="row"><label for="to">To</label><input id="to" type="text" placeholder="Where do you want to go?" enterkeyhint="search" autocorrect="off" spellcheck="false"></div>
+      <button type="button" id="swap" aria-label="Swap start and destination"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M8 20V5M3.5 9.5 8 5l4.5 4.5M16 4v15M11.5 14.5 16 19l4.5-4.5"/></svg></button>
+      <div class="when"><select id="mode" aria-label="When"><option value="now">Leave now</option><option value="leave">Leave at</option><option value="arrive">Arrive by</option></select><input id="time" type="datetime-local" aria-label="Date and time, New York" hidden></div>
+    </form>
+    <div id="out" aria-live="polite"><p class="note">Loading the timetable&hellip;</p></div>
+  </section>
+</main>
+<script src="planner.js"></script>
+<script src="map.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
