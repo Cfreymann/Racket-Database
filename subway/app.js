@@ -92,7 +92,7 @@ const inNYC = (lat, lon) => lat > 40.48 && lat < 40.93 && lon > -74.27 && lon < 
 // NYC's own address finder (every street address in the five boroughs)
 async function addresses(q) {
   const j = await getJSON('https://geosearch.planninglabs.nyc/v2/autocomplete?size=6&text=' + encodeURIComponent(q));
-  return (j.features || []).map(f => ({ pt: { name: f.properties.name, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }, sub: (f.properties.label || '').split(', ').slice(1).filter(x => x !== 'USA').join(', ') || 'Address' })).filter(x => inNYC(x.pt.lat, x.pt.lon));
+  return (j.features || []).map(f => ({ pt: { name: f.properties.name.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/(\d)(St|Nd|Rd|Th)\b/g, (m, a, b) => a + b.toLowerCase()), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }, sub: [f.properties.borough, f.properties.postalcode].filter(Boolean).join(' ') || 'Address' })).filter(x => inNYC(x.pt.lat, x.pt.lon));
 }
 // OpenStreetMap, for restaurants, hotels and other names; only when asked for
 async function places(q) {
@@ -142,8 +142,37 @@ $('time').onchange = () => go();
 $('zin').onclick = () => map.zoom(1.5); $('zout').onclick = () => map.zoom(1 / 1.5); $('me').onclick = () => locate(true);
 $('reset').onclick = () => { set('to', null); close(); if (gps && !gps.far) map.center(gps.xy, 1.1); go(); };
 
+// ---------- live trains ----------
+let timer = 0, run = 0;
+const epoch = u => Date.now() / 1000 + (u - nyNow().t) * 30, nyClock = s => new Date(s * 1000).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+const away = s => { const m = Math.round((s - Date.now() / 1000) / 60); return m < 1 ? 'now' : m + ' min'; };
+const sameDay = () => { const w = when(), n = nyNow(); return w.y === n.y && w.m === n.m && w.d === n.d; };
+const soon = l => { const n = nyNow(); return sameDay() && l.dep > n.t - 40 && l.dep < n.t + 90; };
+// live trains that make this ride, once you can be on the platform; null when live data is not available
+async function liveFor(j, k) {
+  const l = j.rides[k]; if (!soon(l)) return null;
+  const a = l.p.s[l.b], b = l.p.s[l.e], prev = j.rides[k - 1], x = prev && j.legs[j.legs.indexOf(l) - 1];
+  const ready = prev ? prev.arr + (x.kind === 'xfer' ? x.w : 0) : j.depart + j.head;
+  try {
+    const all = await Live.trips([...new Set([l.r, ...S[a][7], ...l.next.map(n => n.r)])]);
+    return Live.leaving(all, S[a][0] + l.p.d, S[b][0] + l.p.d, Math.max(Date.now() / 1000, epoch(ready) - 30)).filter(t => t.arr - t.dep < (l.arr - l.dep) * 30 + 900).slice(0, 3);
+  } catch { return null; }
+}
+const bulletText = t => esc(t).replace(/\[(\w+)\]/g, (m, r) => { const id = r === 'SIR' ? 'SI' : r; return D.routes[id] ? bul(id) : r; }).replace(/\n/g, '<br>');
+async function refresh(j, id) {
+  j.rides.forEach(async (l, k) => {
+    const t = await liveFor(j, k), el = $('live' + k); if (id !== run || !el || !t) return;
+    el.innerHTML = t.length ? `<span class="now">Live</span> ${t.map(x => `${bul(x.r)} <b>${away(x.dep)}</b> <time>${nyClock(x.dep)}</time>`).join(' ')}` : '<b class="warn">No live train is making this ride right now.</b> Service may be changed. Read the notices above, try another route, or ask a station worker.';
+  });
+  try {
+    const al = await Live.alerts([...new Set(j.rides.flatMap(l => [l.r, map.fold(l.r)]))]), el = $('alerts'); if (id !== run || !el) return;
+    const open = el.querySelector('details') ? el.querySelector('details').open : al.length < 3;
+    el.innerHTML = al.length ? `<details class="al"${open ? ' open' : ''}><summary>${plural(al.length, 'service notice')} for these trains today</summary>${al.map(a => `<p>${bulletText(a.text)}</p>`).join('')}</details>` : '';
+  } catch {}
+}
+
 // ---------- results ----------
-function close() { document.body.classList.remove('trip', 'stn'); $('reset').hidden = true; map.setTrip(null); map.select(null); results = []; $('panel').scrollTop = 0; }
+function close() { clearInterval(timer); run++; document.body.classList.remove('trip', 'stn'); $('reset').hidden = true; map.setTrip(null); map.select(null); results = []; $('panel').scrollTop = 0; }
 function when() {
   const m = $('mode').value, v = $('time').value.match(/(\d+)-(\d+)-(\d+)T(\d+):(\d+)/);
   return m === 'now' || !v ? nyNow() : { y: +v[1], m: +v[2], d: +v[3], t: v[4] * 120 + v[5] * 2 };
@@ -169,8 +198,14 @@ function go() {
   if (!best) { out.innerHTML = walk || '<p>No subway trip found at that time. Try another time or a nearby address.</p>'; return; }
   const fast = results.reduce((a, b) => b.arrive < a.arrive ? b : a), few = Math.min(...results.map(j => j.rides.length));
   out.innerHTML = `${walk}<div class="opts">${results.map((j, i) => `<button data-j="${i}"><span class="min">${mins(j.arrive - j.depart)} <small>min</small></span><span>${tripBuls(j)}</span>${i === 0 ? '<span class="tag">Best choice</span>' : j === fast ? '<span class="tag">Arrives first</span>' : j.rides.length === few && results[0].rides.length > few ? '<span class="tag">Fewest changes</span>' : '<span></span>'}<span class="sub" style="grid-column:1/-1">${esc(changes(j))}. Leave ${clock(j.depart)}, arrive ${clock(j.arrive)}. ${esc('Starts at ' + S[j.rides[0].p.s[j.rides[0].b]][1])}</span></button>`).join('')}</div>
-  <p class="note">${stale ? 'This date is outside the timetable saved in the app, so times may be wrong. ' : ''}Times are from the MTA timetable, not live trains. Check <a href="https://www.mta.info" target="_blank" rel="noopener">mta.info</a> for delays, most of all on weekends and late at night.</p>`;
+  <p class="note">${stale ? 'This date is outside the timetable saved in the app, so times may be wrong. ' : ''}Times are from the MTA timetable, not live trains. Open a route to see live arrivals. Check <a href="https://www.mta.info" target="_blank" rel="noopener">mta.info</a> for delays, most of all on weekends and late at night.</p>`;
   out.querySelectorAll('[data-j]').forEach(b => b.onclick = () => show(results[b.dataset.j]));
+  const id = run;
+  results.forEach(async (j, i) => {
+    const l = await Promise.all(j.rides.map((_, k) => liveFor(j, k))); if (id !== run || !l.some(t => t && !t.length)) return;
+    const b = out.querySelector(`[data-j="${i}"]`), t = b && b.querySelector('.tag'); if (!b) return; if (t) t.remove();
+    b.insertAdjacentHTML('beforeend', '<span class="sub warn" style="grid-column:1/-1">Live data shows no train making this trip now. Another route may be safer.</span>');
+  });
 }
 const tripBuls = j => `<span class="bs">${j.rides.map(l => bul(l.r)).join('<span aria-hidden="true">&rsaquo;</span>')}</span>`;
 const changes = j => { const f = j.headFerry || j.tailFerry || j.legs.some(l => l.ferry); return (j.rides.length === 1 ? 'No transfers' : plural(j.rides.length - 1, 'transfer')) + (f ? ', plus the free ferry' : ''); };
@@ -194,7 +229,7 @@ function show(j) {
     step('ride', `<h3>${head}</h3><div class="sign">${buls([l.r, ...also])}<span>${esc(dir || 'Toward ' + headsign(l.p))}</span></div>
       ${prev && last && !last.ferry ? `<p>About ${minT(last.w)} on foot inside the station. Stay past the turnstiles, no new fare.</p>` : ''}
       <p>${also.length ? 'Any of these trains works. ' : ''}The front of the ${D.routes[l.r][0]} says ${esc(ends.slice(0, 2).join(' or ') || headsign(l.p))}.</p>
-      <p><time>${l.next.slice(0, 3).map(x => (also.length ? D.routes[x.r][0] + ' ' : '') + clock(x.dep)).join(', ')}</time></p>
+      <p id="live${R.indexOf(l)}"><time>${l.next.slice(0, 3).map(x => (also.length ? D.routes[x.r][0] + ' ' : '') + clock(x.dep)).join(', ')}</time></p>
       <p class="off">Ride ${plural(n, 'stop')}${also.length ? ' on the ' + D.routes[l.r][0] : ''} (${minT(l.arr - l.dep)}). Get off at ${esc(st(b))}.</p>
       ${mid.length ? `<details><summary>${mid.length === 1 ? 'The stop before it' : 'Stops along the way'}</summary><ol>${mid.map((s, i) => `<li>${esc(st(s))}${i === mid.length - 1 && mid.length > 1 ? ' (get ready, yours is next)' : ''}</li>`).join('')}</ol></details>` : ''}`, c);
     last = null;
@@ -204,21 +239,35 @@ function show(j) {
   else if (B.st == null) step('walk', `<h3>Walk to ${esc(B.name)}</h3><p>About ${minT(j.tail)}.</p><p><a class="lnk" href="${walkLink([S[s1][2], S[s1][3]], [B.lat, B.lon])}" target="_blank" rel="noopener">Street directions from the station</a></p>`);
   step('end', `<h3>Arrive at ${esc(B.name)}</h3><p><time>${clock(j.arrive)}</time></p>`);
   document.body.classList.add('trip'); $('reset').hidden = false;
-  out.innerHTML = `<button class="back" id="back">&lsaquo; All routes</button><div class="sum"><strong>${minT(j.arrive - j.depart)}</strong><p>${esc(changes(j))}<br>Arrive ${clock(j.arrive)}</p></div><ol class="steps">${li.join('')}</ol><p class="note">Times are from the timetable. Check the screens on the platform for the next train.</p>`;
+  out.innerHTML = `<button class="back" id="back">&lsaquo; All routes</button><div class="sum"><strong>${minT(j.arrive - j.depart)}</strong><p>${esc(changes(j))}<br>Arrive ${clock(j.arrive)}</p></div><div id="alerts"></div><ol class="steps">${li.join('')}</ol><p class="note">Times marked Live come from the MTA and refresh every 30 seconds. The rest are from the timetable.</p>`;
   $('back').onclick = () => go(); $('panel').scrollTop = 0;
   map.setTrip(j, pos(A), pos(B));
+  clearInterval(timer); const id = ++run; refresh(j, id); timer = setInterval(() => { if (!document.hidden) refresh(j, id); }, 30000);
 }
 
 // ---------- tapping a station ----------
 function showStation(i) {
   if (document.body.classList.contains('trip')) return;
-  const n = nyNow(), pt = stationPt(i); map.select(i); document.body.classList.add('stn'); $('reset').hidden = true; field = null; seq++;
+  const n = nyNow(), pt = stationPt(i); map.select(i); document.body.classList.add('stn'); $('reset').hidden = true; field = null; seq++; clearInterval(timer); const id = ++run;
   const dep = PL.departures(i, n), groups = {};
   dep.forEach(x => { const k = x.r + x.p.d, g = groups[k] || (groups[k] = { ...x, t: [], heads: new Set() }); if (g.t.length < 3) { g.t.push(x.dep); g.heads.add(headsign(x.p)); } });
   const g = Object.values(groups).sort((a, b) => a.r < b.r ? -1 : a.r > b.r ? 1 : a.p.d < b.p.d ? -1 : 1);
   out.innerHTML = `<button class="back" id="back">&lsaquo; Back</button><h2>${esc(S[i][1])} ${buls(S[i][7])}</h2><div class="two"><button class="big" id="sto">Go here</button><button class="big alt" id="sfrom">Start here</button></div>
-  ${g.map(x => `<div class="dep">${bul(x.r)}<span>${esc(dirName(x.p, x.i) || 'Toward ' + headsign(x.p))}<br><small class="note">to ${esc([...x.heads].join(' / '))}</small></span><span>${x.t.slice(0, 2).map(t => mins(t - n.t)).join(', ')} min</span></div>`).join('') || '<p>No trains in the next hour.</p>'}<p class="note">From the timetable, not live.</p>`;
+  <div id="deps">${g.map(x => `<div class="dep">${bul(x.r)}<span>${esc(dirName(x.p, x.i) || 'Toward ' + headsign(x.p))}<br><small class="note">to ${esc([...x.heads].join(' / '))}</small></span><span>${x.t.slice(0, 2).map(t => mins(t - n.t)).join(', ')} min</span></div>`).join('') || '<p>No trains in the next hour.</p>'}</div><p class="note" id="src">From the timetable, not live.</p>`;
   $('back').onclick = () => go(); $('sto').onclick = () => { field = 'to'; choose(pt); }; $('sfrom').onclick = () => { field = 'from'; choose(pt); }; $('panel').scrollTop = 0;
+  const live = async () => {
+    try {
+      const all = await Live.trips(S[i][7]), rows = {}; if (id !== run) return;
+      for (const d of 'NS') for (const t of Live.leaving(all, S[i][0] + d, null, Date.now() / 1000)) {
+        const p = { r: t.r, d, s: t.ids.map(x => PL.id[x.slice(0, -1)]).filter(x => x != null) }; if (!D.routes[t.r] || p.s.length < 2) continue;
+        const w = rows[t.r + d] || (rows[t.r + d] = { p, t: [], heads: new Set() }); if (w.t.length < 3) { w.t.push(t.dep); w.heads.add(headsign(p)); }
+      }
+      const l = Object.keys(rows).sort().map(k => rows[k]); if (!l.length) return;
+      $('deps').innerHTML = l.map(x => `<div class="dep">${bul(x.p.r)}<span>${esc(dirName(x.p, 0) || 'Toward ' + headsign(x.p))}<br><small class="note">to ${esc([...x.heads].join(' / '))}</small></span><span><b>${x.t.map(away).join(', ')}</b></span></div>`).join('');
+      $('src').innerHTML = '<span class="now">Live</span> From the MTA, refreshed every 30 seconds.';
+    } catch {}
+  };
+  live(); timer = setInterval(() => { if (!document.hidden) live(); }, 30000);
 }
 
 map.center(map.project(40.7527, -73.9790), innerWidth < 820 ? .8 : .75);

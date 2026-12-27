@@ -67,3 +67,6 @@ details li{padding:2px 0!important}details li::before{display:none}
 @media(max-width:819px){body.trip #form,body.stn #form{display:none}body.trip #panel{max-height:58%}}
 @media(max-height:560px) and (max-width:819px){#panel{max-height:72%}}
 @media(max-width:819px){body.trip #out,body.stn #out{margin-top:-6px}}
+.now{background:#00713d;color:#fff;font-weight:700;font-size:13px;border-radius:4px;padding:2px 7px}
+.warn{color:#b3121f!important;font-weight:700}
+.al{border:2px solid #111;border-radius:6px;padding:4px 12px;margin-bottom:16px}.al summary{color:#111;min-height:40px}.al p{margin:0 0 10px}.al .b{font-size:12px}
